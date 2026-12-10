@@ -134,10 +134,10 @@ class MainWindow(QtWidgets.QMainWindow):
         if obj is not None and hasattr(obj, 'stop'):
             obj.stop()
 
-    def onstart(self, project_path, pipeline_path):
+    def onstart(self, project_path, pipeline_path, distributed=False):
         self._save_state(self.widget_home)
         os.chdir(project_path)
-        self.logger.info(f'Running: {project_path}/{pipeline_path}')
+        self.logger.info(f'Running: {project_path}/{pipeline_path}{" (distributed)" if distributed else ""}')
         self.logger.info(f'CWD: {os.getcwd()}')
 
         try:
@@ -151,9 +151,9 @@ class MainWindow(QtWidgets.QMainWindow):
             child, widget_run = None, None
             try:
                 # TODO: make these logs project dependent as well
-                child = Run(pipeline=pipeline, pipeline_path=pipeline_path)
+                child = Run(pipeline=pipeline, pipeline_path=pipeline_path, distributed=distributed)
                 widget_run = Parent(child=child,
-                                    name=f"Running: {pipeline_path}",
+                                    name=f"Running: {pipeline_path}{' (distributed)' if distributed else ''}",
                                     back_fn=self.return_home)
             except:
                 self._call_stop(child)

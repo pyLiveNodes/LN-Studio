@@ -7,7 +7,7 @@ import shutil
 import threading as th
 
 from qtpy.QtGui import QIcon
-from qtpy.QtWidgets import QInputDialog, QMessageBox, QToolButton, QComboBox, QComboBox, QPushButton, QVBoxLayout, QWidget, QGridLayout, QHBoxLayout, QScrollArea, QLabel, QFileDialog, QProgressBar
+from qtpy.QtWidgets import QInputDialog, QMessageBox, QToolButton, QComboBox, QComboBox, QPushButton, QCheckBox, QVBoxLayout, QWidget, QGridLayout, QHBoxLayout, QScrollArea, QLabel, QFileDialog, QProgressBar, QSizePolicy
 from qtpy.QtCore import Qt, QSize, Signal, QTimer
 from ln_studio.utils.state import STATE
 
@@ -38,6 +38,8 @@ class Home(QWidget):
         self.onstart = onstart
         self.onconfig = onconfig
         self.ondebug = ondebug
+        # run graphs across the livenodes hosts on the network (`livenodes host`), see the livenodes README
+        self.distributed = bool(STATE['View.Home'].get('distributed', False))
 
         self.qt_selection = None
         self.qt_projects = None
@@ -92,10 +94,14 @@ class Home(QWidget):
         config['folders'] = self.projects
         config["selected_folder"] = self.selected_folder
         config["selected_file"] = self.qt_selection.get_selected()
+        config["distributed"] = self.distributed
 
     def set_state(self, config):
         selected_folder = config.get("selected_folder", None)
         selected_file = config.get("selected_file", None)
+        self._set_distributed(bool(config.get("distributed", self.distributed)))
+        if self.qt_selection is not None:
+            self.qt_selection.set_distributed(self.distributed)
 
         # Set UI State
         id = 0
@@ -111,7 +117,11 @@ class Home(QWidget):
 
     def _on_start(self, pipeline_path):
         self.onstart(self.selected_folder,
-                     pipeline_path.replace(self.selected_folder, '.'))
+                     pipeline_path.replace(self.selected_folder, '.'),
+                     distributed=self.distributed or distributed_by_env())
+
+    def _set_distributed(self, value):
+        self.distributed = bool(value)
 
     def _on_config(self, pipeline_path):
         self.onconfig(self.selected_folder,
@@ -128,7 +138,9 @@ class Home(QWidget):
         self.selected_folder = project
         pipelines = f"{self.selected_folder}/*.yml"
 
-        qt_selection = Selection(folder_path=self.selected_folder, pipelines=pipelines)
+        qt_selection = Selection(folder_path=self.selected_folder, pipelines=pipelines,
+                                 distributed=getattr(self, 'distributed', False))
+        qt_selection.distributed_changed.connect(self._set_distributed)
         qt_selection.items_changed.connect(self.refresh_selection)
         qt_selection.item_on_start.connect(self._on_start)
         qt_selection.item_on_config.connect(self._on_config)
@@ -322,13 +334,24 @@ class Pipline_Selection(QWidget):
         self.clicked.emit(pipline_path)
 
 
+DISTRIBUTED_TOOLTIP = ("Start the graph across the livenodes hosts on the network. On each worker machine run "
+                       "'livenodes host --lan' (same token everywhere); 'livenodes hosts' lists the hosts this "
+                       "machine finds. Nodes no host can take, or all of them if no host is found, run here. "
+                       "Views always draw here.")
+
+
+def distributed_by_env():
+    return os.environ.get('LIVENODES_DISTRIBUTED', '').strip().lower() in ('1', 'true', 'yes', 'on')
+
+
 class Selection(QWidget):
     items_changed = Signal()
     item_on_config = Signal(str)
     item_on_debug = Signal(str)
     item_on_start = Signal(str)
+    distributed_changed = Signal(bool)
 
-    def __init__(self, folder_path, pipelines="*.yml"):
+    def __init__(self, folder_path, pipelines="*.yml", distributed=False):
         super().__init__()
 
         pipelines = sorted(glob(pipelines))
@@ -357,6 +380,17 @@ class Selection(QWidget):
         start = QPushButton("Start")
         start.clicked.connect(self.onstart)
 
+        self.distributed = QCheckBox("&Distributed")
+        self.distributed.setToolTip(DISTRIBUTED_TOOLTIP)
+        self.distributed.setChecked(bool(distributed))
+        if distributed_by_env():
+            # LIVENODES_DISTRIBUTED=1: every run is distributed, whatever the box says
+            self.distributed.setChecked(True)
+            self.distributed.setEnabled(False)
+            self.distributed.setToolTip(DISTRIBUTED_TOOLTIP + "\n\nLIVENODES_DISTRIBUTED=1 is set: every run is "
+                                        "distributed.")
+        self.distributed.toggled.connect(self.distributed_changed.emit)
+
         config = QPushButton("Config")
         config.clicked.connect(self.onconfig)
 
@@ -364,15 +398,20 @@ class Selection(QWidget):
         debug.clicked.connect(self.ondebug)
 
         self.selected = QLabel("")
+        # long paths must not widen the window: elide by letting the label shrink (full path in the tooltip)
+        self.selected.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.selected.setMinimumWidth(80)
 
         buttons = QHBoxLayout()
         buttons.addWidget(delete)
-        buttons.addWidget(self.selected)
-        buttons.addStretch(1)
+        # the label takes the free space (and gives it up first when the window is narrow)
+        buttons.addWidget(self.selected, 1)
         buttons.addWidget(new)
         buttons.addWidget(copy)
         buttons.addWidget(config)
         buttons.addWidget(debug)
+        buttons.addSpacing(12)
+        buttons.addWidget(self.distributed)
         buttons.addWidget(start)
 
         if len(pipelines) > 0:
@@ -446,14 +485,18 @@ class Selection(QWidget):
             self.items_changed.emit()
 
     def text_changed(self, text):
-        self.selected.setText(text)
-        self.text = text
+        self.set_selected(text)
 
     def get_selected(self):
         return self.text
 
+    def set_distributed(self, value):
+        # LIVENODES_DISTRIBUTED=1 forces the box on (see __init__)
+        self.distributed.setChecked(bool(value) or distributed_by_env())
+
     def set_selected(self, text):
         self.selected.setText(text)
+        self.selected.setToolTip(text)
         self.text = text
 
 
