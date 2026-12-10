@@ -36,6 +36,10 @@ class Debug(Run, Page):
 
         self.worker = None
         self.logger = logging.getLogger("LN-Studio")
+        # Debug skips Run.__init__: runs here are always local
+        self.distributed = False
+        self.status_label = QtWidgets.QLabel("")
+        self.status_label.setVisible(False)
 
         # === Setup Start/Stop =================================================
         self.start_btn = QPushButton("Start")
@@ -47,6 +51,7 @@ class Debug(Run, Page):
         buttons = QHBoxLayout()
         buttons.addWidget(self.start_btn)
         buttons.addWidget(self.stop_btn)
+        buttons.addWidget(self.status_label, stretch=1)
 
         # === Setup Edit Side =================================================
         self.edit_graph = QT_Graph_edit(pipeline_path=pipeline_path, node_registry=node_registry, parent=self, read_only=True, resolve_macros=True)
@@ -77,7 +82,7 @@ class Debug(Run, Page):
 
         layout = QVBoxLayout(self)
         layout.addLayout(buttons)
-        layout.addWidget(grid)
+        layout.addWidget(grid, stretch=1)
 
         # === Start pipeline =================================================
         self.worker_term_lock = mp.Lock()

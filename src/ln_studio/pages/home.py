@@ -7,7 +7,7 @@ import shutil
 import threading as th
 
 from qtpy.QtGui import QIcon
-from qtpy.QtWidgets import QInputDialog, QMessageBox, QToolButton, QComboBox, QComboBox, QPushButton, QCheckBox, QVBoxLayout, QWidget, QGridLayout, QHBoxLayout, QScrollArea, QLabel, QFileDialog, QProgressBar
+from qtpy.QtWidgets import QInputDialog, QMessageBox, QToolButton, QComboBox, QComboBox, QPushButton, QCheckBox, QVBoxLayout, QWidget, QGridLayout, QHBoxLayout, QScrollArea, QLabel, QFileDialog, QProgressBar, QSizePolicy
 from qtpy.QtCore import Qt, QSize, Signal, QTimer
 from ln_studio.utils.state import STATE
 
@@ -334,6 +334,16 @@ class Pipline_Selection(QWidget):
         self.clicked.emit(pipline_path)
 
 
+DISTRIBUTED_TOOLTIP = ("Start the graph across the livenodes hosts on the network. On each worker machine run "
+                       "'livenodes host --lan' (same token everywhere); 'livenodes hosts' lists the hosts this "
+                       "machine finds. Nodes no host can take, or all of them if no host is found, run here. "
+                       "Views always draw here.")
+
+
+def distributed_by_env():
+    return os.environ.get('LIVENODES_DISTRIBUTED', '').strip().lower() in ('1', 'true', 'yes', 'on')
+
+
 class Selection(QWidget):
     items_changed = Signal()
     item_on_config = Signal(str)
@@ -370,10 +380,15 @@ class Selection(QWidget):
         start = QPushButton("Start")
         start.clicked.connect(self.onstart)
 
-        self.distributed = QCheckBox("Distributed")
-        self.distributed.setToolTip("Start the graph across the livenodes hosts found on the network "
-                                    "(machines running `livenodes host`). Views still draw here.")
+        self.distributed = QCheckBox("&Distributed")
+        self.distributed.setToolTip(DISTRIBUTED_TOOLTIP)
         self.distributed.setChecked(bool(distributed))
+        if distributed_by_env():
+            # LIVENODES_DISTRIBUTED=1: every run is distributed, whatever the box says
+            self.distributed.setChecked(True)
+            self.distributed.setEnabled(False)
+            self.distributed.setToolTip(DISTRIBUTED_TOOLTIP + "\n\nLIVENODES_DISTRIBUTED=1 is set: every run is "
+                                        "distributed.")
         self.distributed.toggled.connect(self.distributed_changed.emit)
 
         config = QPushButton("Config")
@@ -383,6 +398,9 @@ class Selection(QWidget):
         debug.clicked.connect(self.ondebug)
 
         self.selected = QLabel("")
+        # long paths must not widen the window: elide by letting the label shrink (full path in the tooltip)
+        self.selected.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.selected.setMinimumWidth(80)
 
         buttons = QHBoxLayout()
         buttons.addWidget(delete)
@@ -392,6 +410,7 @@ class Selection(QWidget):
         buttons.addWidget(copy)
         buttons.addWidget(config)
         buttons.addWidget(debug)
+        buttons.addSpacing(12)
         buttons.addWidget(self.distributed)
         buttons.addWidget(start)
 
@@ -477,6 +496,7 @@ class Selection(QWidget):
 
     def set_selected(self, text):
         self.selected.setText(text)
+        self.selected.setToolTip(text)
         self.text = text
 
 

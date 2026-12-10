@@ -153,7 +153,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 # TODO: make these logs project dependent as well
                 child = Run(pipeline=pipeline, pipeline_path=pipeline_path, distributed=distributed)
                 widget_run = Parent(child=child,
-                                    name=f"Running: {pipeline_path}",
+                                    name=f"Running: {pipeline_path}{' (distributed)' if distributed else ''}",
                                     back_fn=self.return_home)
             except:
                 self._call_stop(child)
