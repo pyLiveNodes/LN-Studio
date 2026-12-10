@@ -154,6 +154,9 @@ class Run(Page):
         try:
             try:
                 if getattr(self, 'distributed', False):
+                    if not supports_distributed(self.graph):
+                        raise RuntimeError("Distributed runs need a livenodes version with distributed hosts "
+                                           "(pip install -U 'livenodes')")
                     self.graph.start_all(distributed=True)
                     placement = getattr(self.graph, 'placement', {}) or {}
                     logger.info(f"Placement: {placement}")
@@ -161,7 +164,8 @@ class Run(Page):
                     status('')
                 else:
                     # explicit: start_all() would follow LIVENODES_DISTRIBUTED, Debug and local runs stay local
-                    self.graph.start_all(distributed=False)
+                    # (older livenodes releases have no distributed option and always run locally)
+                    self.graph.start_all(**({'distributed': False} if supports_distributed(self.graph) else {}))
             except Exception as err:
                 # e.g. no host can run a node, or a pinned host is not reachable: stay on this page until
                 # the user goes back (instead of leaving the stop handshake waiting forever)
@@ -252,6 +256,15 @@ class Run(Page):
     def save(self):
         with open(self.pipeline_gui_path, 'w') as f:
             f.write(self.dock_manager.save_state().data().decode())
+
+
+def supports_distributed(graph):
+    """Whether the installed livenodes can run graphs across hosts (Graph.start_all(distributed=...))."""
+    import inspect
+    try:
+        return 'distributed' in inspect.signature(graph.start_all).parameters
+    except (TypeError, ValueError):
+        return False
 
 
 def placement_summary(placement):
