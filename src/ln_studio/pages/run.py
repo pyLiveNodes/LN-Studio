@@ -21,8 +21,10 @@ from ln_studio.components.page import Page, Action, ActionKind
 # adapted from: https://stackoverflow.com/questions/39835300/python-qt-and-matplotlib-scatter-plots-with-blitting
 class Run(Page):
 
-    def __init__(self, pipeline_path, pipeline, parent=None):
+    def __init__(self, pipeline_path, pipeline, parent=None, distributed=False):
         super().__init__(parent=parent)
+        # run the graph across livenodes hosts (Graph.start_all(distributed=True)); views still draw here
+        self.distributed = distributed
 
         if hasattr(pipeline, 'get_non_macro_node'):
             pipeline = pipeline.get_non_macro_node()
@@ -108,18 +110,37 @@ class Run(Page):
 
         logger.info(f"Starting Worker")
         self.worker_stopped_lock.acquire()
+        try:
+            try:
+                if self.distributed:
+                    self.graph.start_all(distributed=True)
+                    logger.info(f"Placement: {self.graph.placement}")
+                else:
+                    self.graph.start_all()
+            except Exception:
+                # e.g. no host can run a node, or a pinned host is not reachable: stay on this page until
+                # the user goes back (instead of leaving the stop handshake waiting forever)
+                logger.exception("Could not start the pipeline")
+                self.worker_term_lock.acquire()
+                self.worker_term_lock.release()
+                return
 
-        self.graph.start_all()
-        while not self.worker_term_lock.acquire(timeout=1, block=True):
-            if self.graph.is_finished():
-                logger.info(f"Worker finished. Waiting for user to return to home screen.")
-                # TODO: pop up in qt/gui process?
+            reported = False
+            while not self.worker_term_lock.acquire(timeout=1, block=True):
+                if self.graph.is_finished() and not reported:
+                    reported = True
+                    errors = getattr(self.graph, 'errors', [])
+                    if errors:
+                        logger.error(f"Pipeline failed: {'; '.join(errors)}")
+                    logger.info(f"Worker finished. Waiting for user to return to home screen.")
+                    # TODO: pop up in qt/gui process?
 
-        self.worker_term_lock.release()
-        logger.info(f"Stopping Worker")
-        # timeout to make sure potential non-returning nodes do not block until eternity
-        self.graph.stop_all()
-        self.worker_stopped_lock.release()
+            self.worker_term_lock.release()
+            logger.info(f"Stopping Worker")
+            # timeout to make sure potential non-returning nodes do not block until eternity
+            self.graph.stop_all()
+        finally:
+            self.worker_stopped_lock.release()
         logger.info(f"Worker Stopped")
 
     def stop(self, *args, **kwargs):
