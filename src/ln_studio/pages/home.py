@@ -118,7 +118,7 @@ class Home(QWidget):
     def _on_start(self, pipeline_path):
         self.onstart(self.selected_folder,
                      pipeline_path.replace(self.selected_folder, '.'),
-                     distributed=self.distributed)
+                     distributed=self.distributed or distributed_by_env())
 
     def _set_distributed(self, value):
         self.distributed = bool(value)
@@ -404,8 +404,8 @@ class Selection(QWidget):
 
         buttons = QHBoxLayout()
         buttons.addWidget(delete)
-        buttons.addWidget(self.selected)
-        buttons.addStretch(1)
+        # the label takes the free space (and gives it up first when the window is narrow)
+        buttons.addWidget(self.selected, 1)
         buttons.addWidget(new)
         buttons.addWidget(copy)
         buttons.addWidget(config)
@@ -485,14 +485,14 @@ class Selection(QWidget):
             self.items_changed.emit()
 
     def text_changed(self, text):
-        self.selected.setText(text)
-        self.text = text
+        self.set_selected(text)
 
     def get_selected(self):
         return self.text
 
     def set_distributed(self, value):
-        self.distributed.setChecked(bool(value))
+        # LIVENODES_DISTRIBUTED=1 forces the box on (see __init__)
+        self.distributed.setChecked(bool(value) or distributed_by_env())
 
     def set_selected(self, text):
         self.selected.setText(text)

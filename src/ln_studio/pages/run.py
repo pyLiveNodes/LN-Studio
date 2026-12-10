@@ -47,6 +47,7 @@ class Run(Page):
         # start failures, lost hosts and where a distributed run placed its nodes
         self.status_label = QLabel("")
         self.status_label.setWordWrap(True)
+        self.status_label.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
         self.status_label.setVisible(False)
         self.layout.addWidget(self.status_label)
         # self.dock_manager = QtAds.CDockManager(self)
@@ -146,7 +147,7 @@ class Run(Page):
 
         def status(msg, keep_summary=True):
             if status_queue is not None:
-                status_queue.put(' '.join(summary + [msg]) if keep_summary else msg)
+                status_queue.put(' '.join(summary + ([msg] if msg else [])) if keep_summary else msg)
 
         logger.info(f"Starting Worker")
         self.worker_stopped_lock.acquire()
@@ -157,9 +158,10 @@ class Run(Page):
                     placement = getattr(self.graph, 'placement', {}) or {}
                     logger.info(f"Placement: {placement}")
                     summary.append(placement_summary(placement) + '.')
-                    status('Running.')
+                    status('')
                 else:
-                    self.graph.start_all()
+                    # explicit: start_all() would follow LIVENODES_DISTRIBUTED, Debug and local runs stay local
+                    self.graph.start_all(distributed=False)
             except Exception as err:
                 # e.g. no host can run a node, or a pinned host is not reachable: stay on this page until
                 # the user goes back (instead of leaving the stop handshake waiting forever)
@@ -232,7 +234,13 @@ class Run(Page):
                 thread.join(timeout=2)
             listener._thread = None
         if getattr(self, 'status_timer', None) is not None:
+            # last news from the worker, then release the timer and the queue (the page is not deleted on Back)
             self._poll_status()
+            self.status_timer.stop()
+            self.status_timer = None
+            self.status_queue.cancel_join_thread()
+            self.status_queue.close()
+            self.status_queue = None
            
 
     def get_actions(self):
